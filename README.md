@@ -10,7 +10,7 @@ Spendly is a personal expense tracker with a React and TypeScript web app and a 
 - M-Pesa SMS import, parsing preview, import history and status counts, duplicate detection, and conversion of an import into an expense.
 - Dashboard showing expense totals, category spending, recent expenses, and budget presentation.
 
-The M-Pesa feature processes SMS text pasted by the user; there is no direct connection to a phone or Safaricom account. The dashboard includes a presentation chart and sample budget figures. The Budgets page reads and writes saved budgets. Currency conversion uses fixed rates in the frontend, not a live exchange-rate feed.
+The M-Pesa feature processes SMS text pasted by the user; there is no direct connection to a phone or Safaricom account. The dashboard includes a presentation chart and sample budget figures. The Budgets page reads and writes saved budgets. Display currency conversion uses live rates from exchangerate.dev, cached in the backend.
 
 ## Project structure
 
@@ -57,6 +57,17 @@ Configuration:
 | `DATABASE_URL` | unset | PostgreSQL connection string; unset uses SQLite |
 | `JWT_SECRET` | Development fallback in code | Secret used to sign session tokens; set a strong value outside local development |
 | `FRONTEND_URL` | `http://localhost:5173` | Browser origin allowed by CORS |
+| `EXCHANGERATE_API_KEY` | unset | exchangerate.dev API key used for live rates; without it the app serves fallback rates and reports them as unavailable |
+| `EXCHANGERATE_BASE_URL` | `https://api.exchangerate.dev/v1` | exchangerate.dev API base URL |
+| `EXCHANGERATE_CACHE_TTL` | `30m` | How long a successful rate snapshot is reused before refresh |
+
+### Currency conversion
+
+Supported display currencies are KES, USD, EUR and GBP. The backend fetches rates once per cache window, stores the latest successful snapshot in the `exchange_rate_snapshots` table, and reuses it after restarts or API failures. Conversion happens at read time only: original expense amounts and currencies are never modified. Budgets store the currency they were created with.
+
+`GET /api/exchange-rates` returns the rate snapshot used by the frontend, including `updated_at`, `stale` and `available` flags. `GET /api/expenses/summary?currency=USD` returns the monthly summary converted to the requested currency.
+
+The exchangerate.dev free plan allows 5,000 requests per month at 10 requests per minute, with rates delayed by 15 minutes. Free-plan use requires visible attribution near displayed rates; the app links to exchangerate.dev in the header.
 
 ### Start the frontend
 

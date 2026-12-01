@@ -493,12 +493,12 @@ func TestExpenseService(t *testing.T) {
 			t.Fatalf("GetMonthlySummary failed: %v", err)
 		}
 
-		total := summary["total"].(float64)
+		total := summary.TotalAmount
 		if total < 500 {
 			t.Errorf("Expected total >= 500, got %f", total)
 		}
 
-		categoryTotals := summary["category_totals"].(map[string]float64)
+		categoryTotals := summary.CategoryTotals
 		if categoryTotals["Food & Drink"] < 500 {
 			t.Errorf("Expected Food & Drink >= 500, got %f", categoryTotals["Food & Drink"])
 		}

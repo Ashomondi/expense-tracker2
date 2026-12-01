@@ -118,3 +118,32 @@ Delete an expense.
 
 **Errors**
 - `404` — expense doesn't exist or doesn't belong to the caller
+
+---
+
+## Exchange Rates
+
+### GET /api/exchange-rates
+Return the cached rate snapshot used for display conversion. Protected route.
+
+Rates are expressed as units of each currency per 1 USD.
+
+**Response `200 OK`**
+```json
+{
+  "base": "USD",
+  "rates": { "USD": 1, "KES": 130.142, "EUR": 0.91801, "GBP": 0.76604 },
+  "supported": ["KES", "USD", "EUR", "GBP"],
+  "updated_at": "2026-12-01T05:40:59Z",
+  "stale": false,
+  "available": true,
+  "source": "exchangerate.dev"
+}
+```
+
+`stale` is true when a refresh failed and a previous snapshot is being used. `available` is false when no live or cached snapshot exists and fallback rates are served.
+
+### GET /expenses/summary?currency=USD
+Return the current month summary converted to `currency`. Supported values are `KES`, `USD`, `EUR` and `GBP`; the default is `KES`.
+
+The response includes `currency`, `exchange_rate_updated_at` and `exchange_rates_stale`. Conversion is read-only; stored expense amounts and currencies are unchanged.

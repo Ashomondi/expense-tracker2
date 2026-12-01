@@ -13,6 +13,9 @@ import { ExpensesPage } from './pages/ExpensesPage';
 import { BudgetsPage } from './pages/BudgetsPage';
 import { MpesaPage } from './pages/MpesaPage';
 import { API_BASE } from './api';
+import { currencySymbol, SUPPORTED_CURRENCIES } from './currency';
+import type { CurrencyCode } from './currency';
+import { useExchangeRates } from './hooks/useExchangeRates';
 
 interface User {
   id: number;
@@ -35,7 +38,8 @@ export const App: React.FC = () => {
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [checkingAuth, setCheckingAuth] = useState(true);
-  const [selectedCurrency, setSelectedCurrency] = useState<'KES' | 'USD' | 'EUR' | 'GBP'>('KES');
+  const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>('KES');
+  const exchangeRates = useExchangeRates(Boolean(user));
 
   useEffect(() => {
     const checkAuthStatus = async () => {
@@ -81,6 +85,21 @@ export const App: React.FC = () => {
   }
 
   if (user) {
+    const rateUpdatedLabel = exchangeRates.updatedAt
+      ? new Intl.DateTimeFormat('en-KE', {
+          timeZone: 'Africa/Nairobi',
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }).format(new Date(exchangeRates.updatedAt))
+      : null;
+    const rateStatus = exchangeRates.loading
+      ? 'Updating exchange rates...'
+      : !exchangeRates.available
+        ? 'Live rates unavailable. Showing last known rates.'
+        : exchangeRates.stale
+          ? `Rates may be outdated${rateUpdatedLabel ? ` (${rateUpdatedLabel})` : ''}.`
+          : `Rates updated ${rateUpdatedLabel}`;
+
     return (
       <div className="flex min-h-screen bg-bg-dark text-white font-sans">
         <aside className="w-64 border-r border-white/10 bg-bg-elevated/60 p-5 flex flex-col justify-between shrink-0">
@@ -133,36 +152,71 @@ export const App: React.FC = () => {
 
         <div className="flex-1 overflow-y-auto min-w-0">
           <div className="border-b border-white/10 bg-bg-dark/90 backdrop-blur-md sticky top-0 z-20 p-4 flex items-center justify-end">
-            <div className="flex items-center gap-2">
-              <label className="text-[10px] uppercase tracking-[0.2em] text-text-muted">
-                Currency
-              </label>
-              <select
-                value={selectedCurrency}
-                onChange={(e) =>
-                  setSelectedCurrency(e.target.value as 'KES' | 'USD' | 'EUR' | 'GBP')
-                }
-                className="currency-select"
-                style={{ colorScheme: 'dark' }}
-              >
-                <option value="KES">KES</option>
-                <option value="USD">USD</option>
-                <option value="EUR">EUR</option>
-                <option value="GBP">GBP</option>
-              </select>
+            <div className="flex items-center gap-4">
+              <div className="text-right">
+                <p
+                  className={`text-[10px] tracking-wide ${
+                    exchangeRates.error || !exchangeRates.available
+                      ? 'text-amber-300'
+                      : exchangeRates.stale
+                        ? 'text-amber-200/80'
+                        : 'text-text-muted'
+                  }`}
+                >
+                  {rateStatus}
+                </p>
+                <a
+                  href="https://exchangerate.dev"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[9px] text-text-dim hover:text-text-muted"
+                >
+                  Rates by exchangerate.dev
+                </a>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-white" aria-hidden>
+                  {currencySymbol(selectedCurrency)}
+                </span>
+                <label className="text-[10px] uppercase tracking-[0.2em] text-text-muted">
+                  Currency
+                </label>
+                <select
+                  value={selectedCurrency}
+                  onChange={(e) => setSelectedCurrency(e.target.value as CurrencyCode)}
+                  className="currency-select"
+                  style={{ colorScheme: 'dark' }}
+                >
+                  {SUPPORTED_CURRENCIES.map((currency) => (
+                    <option key={currency.code} value={currency.code}>
+                      {currency.code}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
           {activeTab === 'dashboard' && (
-            <Dashboard user={user} onLogout={handleLogout} selectedCurrency={selectedCurrency} />
+            <Dashboard
+              user={user}
+              onLogout={handleLogout}
+              selectedCurrency={selectedCurrency}
+              exchangeRates={exchangeRates}
+            />
           )}
           {activeTab === 'expenses' && (
             <ExpensesPage
               selectedCurrency={selectedCurrency}
               onCurrencyChange={setSelectedCurrency}
+              exchangeRates={exchangeRates}
             />
           )}
-          {activeTab === 'budgets' && <BudgetsPage selectedCurrency={selectedCurrency} />}
-          {activeTab === 'mpesa' && <MpesaPage selectedCurrency={selectedCurrency} />}
+          {activeTab === 'budgets' && (
+            <BudgetsPage selectedCurrency={selectedCurrency} exchangeRates={exchangeRates} />
+          )}
+          {activeTab === 'mpesa' && (
+            <MpesaPage selectedCurrency={selectedCurrency} exchangeRates={exchangeRates} />
+          )}
         </div>
       </div>
     );

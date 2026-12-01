@@ -28,14 +28,17 @@ type CreateExpenseInput struct {
 }
 
 type MonthlySummaryResponse struct {
-	TotalAmount          float64            `json:"total_amount"`
-	AverageDailySpend    float64            `json:"average_daily_spend"`
-	CategoryTotals       map[string]float64 `json:"category_totals"`
-	PreviousMonthTotal   float64            `json:"previous_month_total"`
-	ComparisonPct        float64            `json:"comparison_pct"`
-	MonthOverMonthChange float64            `json:"month_over_month_change"`
-	TransactionCount     int                `json:"transaction_count"`
-	TotalCount           int64              `json:"total_count"`
-	Month                int                `json:"month"`
-	Year                 int                `json:"year"`
+	TotalAmount           float64            `json:"total_amount"`
+	AverageDailySpend     float64            `json:"average_daily_spend"`
+	CategoryTotals        map[string]float64 `json:"category_totals"`
+	PreviousMonthTotal    float64            `json:"previous_month_total"`
+	ComparisonPct         float64            `json:"comparison_pct"`
+	MonthOverMonthChange  float64            `json:"month_over_month_change"`
+	TransactionCount      int                `json:"transaction_count"`
+	TotalCount            int64              `json:"total_count"`
+	Month                 int                `json:"month"`
+	Year                  int                `json:"year"`
+	Currency              string             `json:"currency"`
+	ExchangeRateUpdatedAt *time.Time         `json:"exchange_rate_updated_at,omitempty"`
+	ExchangeRatesStale    bool               `json:"exchange_rates_stale"`
 }

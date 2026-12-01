@@ -3,8 +3,10 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"backend/models"
+	"backend/services"
 	"backend/utils"
 	"gorm.io/gorm"
 )
@@ -42,6 +44,7 @@ func (h *BudgetHandler) SetBudget(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Category string  `json:"category"`
 		Amount   float64 `json:"amount"`
+		Currency string  `json:"currency"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -49,18 +52,30 @@ func (h *BudgetHandler) SetBudget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	currency := services.NormalizeCurrency(req.Currency)
+	if currency == "" {
+		currency = services.CurrencyKES
+	}
+	if !services.IsSupportedCurrency(currency) {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Unsupported currency"})
+		return
+	}
+
 	var budget models.Budget
-	result := h.DB.Where("user_id = ? AND category = ?", user.ID, req.Category).First(&budget)
+	result := h.DB.Where("user_id = ? AND category = ?", user.ID, strings.TrimSpace(req.Category)).First(&budget)
 
 	if result.Error != nil {
 		budget = models.Budget{
 			UserID:   user.ID,
-			Category: req.Category,
+			Category: strings.TrimSpace(req.Category),
 			Amount:   req.Amount,
+			Currency: currency,
 		}
 		h.DB.Create(&budget)
 	} else {
 		budget.Amount = req.Amount
+		budget.Currency = currency
 		h.DB.Save(&budget)
 	}
 

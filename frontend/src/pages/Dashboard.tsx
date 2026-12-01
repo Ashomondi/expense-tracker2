@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Activity,
   HeartPulse,
@@ -9,6 +9,11 @@ import {
   Wallet,
 } from 'lucide-react';
 import { API_BASE } from '../api';
+import {
+  SUPPORTED_CURRENCIES,
+} from '../currency';
+import type { CurrencyCode } from '../currency';
+import type { ExchangeRates } from '../hooks/useExchangeRates';
 import '../styles/pages/Dashboard.css';
 
 interface User {
@@ -30,12 +35,14 @@ interface Budget {
   id: number;
   category: string;
   amount: number;
+  currency?: string;
 }
 
 interface DashboardProps {
   user: User;
   onLogout?: () => void;
-  selectedCurrency?: 'KES' | 'USD' | 'EUR' | 'GBP';
+  selectedCurrency?: CurrencyCode;
+  exchangeRates: ExchangeRates;
 }
 
 interface MonthlySummary {
@@ -47,6 +54,9 @@ interface MonthlySummary {
   transaction_count: number;
   month: number;
   year: number;
+  currency: CurrencyCode;
+  exchange_rate_updated_at?: string;
+  exchange_rates_stale: boolean;
 }
 
 const CATEGORY_COLORS: Record<string, { bg: string; dot: string; text: string; bar: string }> = {
@@ -59,34 +69,6 @@ const CATEGORY_COLORS: Record<string, { bg: string; dot: string; text: string; b
 };
 
 const DEFAULT_COLOR = { bg: 'bg-white/10', dot: 'bg-gray-400', text: 'text-gray-300', bar: 'bg-gray-400' };
-
-const CURRENCY_OPTIONS = [
-  { code: 'KES', label: 'Kenyan Shilling', symbol: 'KSh' },
-  { code: 'USD', label: 'US Dollar', symbol: '$' },
-  { code: 'EUR', label: 'Euro', symbol: '€' },
-  { code: 'GBP', label: 'Pound Sterling', symbol: '£' },
-];
-
-const CURRENCY_RATES: Record<string, number> = {
-  KES: 1,
-  USD: 129.5,
-  EUR: 140.2,
-  GBP: 162.4,
-};
-
-const formatCurrency = (value: number, currency = 'KES') =>
-  new Intl.NumberFormat('en-KE', {
-    style: 'currency',
-    currency,
-    maximumFractionDigits: 2,
-  }).format(value);
-
-const convertCurrencyAmount = (value: number, fromCurrency: string, toCurrency: string) => {
-  const from = CURRENCY_RATES[fromCurrency] || CURRENCY_RATES.KES;
-  const to = CURRENCY_RATES[toCurrency] || CURRENCY_RATES.KES;
-  if (from === to) return value;
-  return (value * from) / to;
-};
 
 const formatKenyaDateInput = (date = new Date()) => {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -200,7 +182,11 @@ const parseQuickExpense = (input: string) => {
   return { amount, category, title };
 };
 
-export const Dashboard: React.FC<DashboardProps> = ({ user, selectedCurrency = 'KES' }) => {
+export const Dashboard: React.FC<DashboardProps> = ({
+  user,
+  selectedCurrency = 'KES',
+  exchangeRates,
+}) => {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [monthlySummary, setMonthlySummary] = useState<MonthlySummary | null>(null);
@@ -210,16 +196,21 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, selectedCurrency = '
   const [newAmount, setNewAmount] = useState('');
   const [newCategory, setNewCategory] = useState('Food & Drink');
   const [newDate, setNewDate] = useState(() => formatKenyaDateInput());
-  const [newCurrency, setNewCurrency] = useState<'KES' | 'USD' | 'EUR' | 'GBP'>(selectedCurrency);
+  const [newCurrency, setNewCurrency] = useState<CurrencyCode>(selectedCurrency);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [quickEntry, setQuickEntry] = useState('');
 
+  const displayCurrency = selectedCurrency;
+
+  const formatCurrency = (value: number, currency: string = displayCurrency) =>
+    exchangeRates.format(value, currency);
+  const convertCurrencyAmount = (value: number, fromCurrency: string, toCurrency: string) =>
+    exchangeRates.convert(value, fromCurrency, toCurrency as CurrencyCode);
+
   useEffect(() => {
     setNewCurrency(selectedCurrency);
   }, [selectedCurrency]);
-
-  const displayCurrency = selectedCurrency;
 
   const handleQuickEntrySubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -319,7 +310,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, selectedCurrency = '
   }, 0);
 
   const totalBudget = budgets.reduce(
-    (sum, budget) => sum + convertCurrencyAmount(budget.amount, 'KES', displayCurrency),
+    (sum, budget) => sum + convertCurrencyAmount(budget.amount, budget.currency || 'KES', displayCurrency),
     0,
   );
   const formattedMonth = new Intl.DateTimeFormat('en-KE', {
@@ -353,11 +344,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, selectedCurrency = '
     }
   };
 
-  const fetchMonthlySummary = async () => {
+  const fetchMonthlySummary = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/expenses/summary`, {
-        credentials: 'include',
-      });
+      const res = await fetch(
+        `${API_BASE}/api/expenses/summary?currency=${displayCurrency}`,
+        {
+          credentials: 'include',
+        },
+      );
       if (res.ok) {
         const data: MonthlySummary = await res.json();
         setMonthlySummary(data);
@@ -367,13 +361,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, selectedCurrency = '
     } finally {
       setLoading(false);
     }
-  };
+  }, [displayCurrency]);
 
   useEffect(() => {
     fetchExpenses();
     fetchBudgets();
-    fetchMonthlySummary();
   }, []);
+
+  useEffect(() => {
+    fetchMonthlySummary();
+  }, [fetchMonthlySummary]);
 
   const summaryTotalSpent = monthlySummary?.total_amount ?? totalSpent;
   const summaryAverageSpend = monthlySummary?.average_daily_spend ?? 0;
@@ -425,14 +422,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, selectedCurrency = '
         (sum, expense) => sum + convertCurrencyAmount(expense.amount, expense.currency || 'KES', displayCurrency),
         0,
       );
-    const total = convertCurrencyAmount(budget.amount, 'KES', displayCurrency);
+    const total = convertCurrencyAmount(budget.amount, budget.currency || 'KES', displayCurrency);
     return { name: budget.category, spent, total, pct: total > 0 ? Math.round((spent / total) * 100) : 0 };
   });
 
   const categoryBreakdown = Object.entries(monthlySummary?.category_totals ?? {})
     .map(([name, total]) => {
       const existingBudget = budgets.find((budget) => budget.category === name);
-      const totalBudgetValue = existingBudget ? convertCurrencyAmount(existingBudget.amount, 'KES', displayCurrency) : 0;
+      const totalBudgetValue = existingBudget ? convertCurrencyAmount(existingBudget.amount, existingBudget.currency || 'KES', displayCurrency) : 0;
       return {
         name,
         spent: total,
@@ -456,7 +453,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, selectedCurrency = '
     topCategory
       ? {
           title: `${topCategory.name} is your biggest spend`,
-          detail: `${formatCurrency(topCategory.spent, newCurrency)} this month (${topCategory.pct}% of total spend).`,
+          detail: `${formatCurrency(topCategory.spent, displayCurrency)} this month (${topCategory.pct}% of total spend).`,
           tone: 'info',
         }
       : {
@@ -467,7 +464,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, selectedCurrency = '
     overBudgetCategory
       ? {
           title: `${overBudgetCategory.name} is over budget`,
-          detail: `${formatCurrency(overBudgetCategory.spent, newCurrency)} spent against ${formatCurrency(overBudgetCategory.total, newCurrency)} budget.`,
+          detail: `${formatCurrency(overBudgetCategory.spent, displayCurrency)} spent against ${formatCurrency(overBudgetCategory.total, displayCurrency)} budget.`,
           tone: 'warning',
         }
       : {
@@ -486,7 +483,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, selectedCurrency = '
     overBudgetCategory
       ? {
           title: `Trim ${overBudgetCategory.name}`,
-          detail: `You are ${formatCurrency(overBudgetCategory.spent - overBudgetCategory.total, newCurrency)} above budget in ${overBudgetCategory.name}. Reduce discretionary spend by that amount to stay on track.`,
+          detail: `You are ${formatCurrency(overBudgetCategory.spent - overBudgetCategory.total, displayCurrency)} above budget in ${overBudgetCategory.name}. Reduce discretionary spend by that amount to stay on track.`,
         }
       : {
           title: 'Keep your momentum',
@@ -504,7 +501,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, selectedCurrency = '
     topCategory
       ? {
           title: `Prioritize ${topCategory.name}`,
-          detail: `${formatCurrency(topCategory.spent, newCurrency)} is your largest category this month. Consider setting a smaller cap for this category next cycle.`,
+          detail: `${formatCurrency(topCategory.spent, displayCurrency)} is your largest category this month. Consider setting a smaller cap for this category next cycle.`,
         }
       : {
           title: 'Build stronger habits',
@@ -561,7 +558,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, selectedCurrency = '
           </div>
           <div className="metric-content">
             <div className="metric-value">
-              {formatCurrency(summaryTotalSpent, newCurrency)}
+              {formatCurrency(summaryTotalSpent, displayCurrency)}
             </div>
             <div className="metric-change">
               <TrendingUp size={12} strokeWidth={2.5} aria-hidden />
@@ -580,11 +577,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, selectedCurrency = '
           </div>
           <div className="metric-content">
             <div className="metric-value">
-              {formatCurrency(summaryAverageSpend, newCurrency)}
+              {formatCurrency(summaryAverageSpend, displayCurrency)}
             </div>
             <div className="metric-change">
               <Activity size={12} strokeWidth={2.5} aria-hidden />
-              {totalBudget > 0 ? `${formatCurrency(summaryBudgetRemaining, newCurrency)} ${summaryBudgetRemaining >= 0 ? 'remaining' : 'over budget'}` : 'Set budgets to track spending'}
+              {totalBudget > 0 ? `${formatCurrency(summaryBudgetRemaining, displayCurrency)} ${summaryBudgetRemaining >= 0 ? 'remaining' : 'over budget'}` : 'Set budgets to track spending'}
             </div>
           </div>
         </div>
@@ -693,8 +690,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, selectedCurrency = '
                     />
                   </div>
                   <div className="budget-range">
-                    <span>{formatCurrency(cat.spent, newCurrency)}</span>
-                    <span>{cat.total > 0 ? formatCurrency(cat.total, newCurrency) : 'Budget'}</span>
+                    <span>{formatCurrency(cat.spent, displayCurrency)}</span>
+                    <span>{cat.total > 0 ? formatCurrency(cat.total, displayCurrency) : 'Budget'}</span>
                   </div>
                 </div>
               );
@@ -773,7 +770,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, selectedCurrency = '
                     </div>
                   </div>
                   <div className="transaction-amount">
-                    -{formatCurrency(convertCurrencyAmount(item.amount, item.currency || 'KES', newCurrency), newCurrency)}
+                    -{formatCurrency(convertCurrencyAmount(item.amount, item.currency || 'KES', displayCurrency), displayCurrency)}
                   </div>
                 </div>
               );
@@ -817,7 +814,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, selectedCurrency = '
 
               <div className="form-group">
                 <label className="form-label">
-                  Amount ({CURRENCY_OPTIONS.find((c) => c.code === newCurrency)?.symbol})
+                  Amount ({SUPPORTED_CURRENCIES.find((c) => c.code === newCurrency)?.symbol})
                 </label>
                 <input
                   type="number"
@@ -862,7 +859,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, selectedCurrency = '
                   onChange={(e) => setNewCurrency(e.target.value as 'KES' | 'USD' | 'EUR' | 'GBP')}
                   className="form-input"
                 >
-                  {CURRENCY_OPTIONS.map((curr) => (
+                  {SUPPORTED_CURRENCIES.map((curr) => (
                     <option key={curr.code} value={curr.code}>
                       {curr.label} ({curr.symbol})
                     </option>
