@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Plus } from 'lucide-react';
 import { API_BASE } from '../api';
+import type { CurrencyCode } from '../currency';
+import type { ExchangeRates } from '../hooks/useExchangeRates';
 import '../styles/pages/BudgetsPage.css';
 
 interface Expense {
@@ -9,17 +11,19 @@ interface Expense {
   amount: number;
   category: string;
   date: string;
-  currency?: 'KES' | 'USD' | 'EUR' | 'GBP';
+  currency?: string;
 }
 
 interface Budget {
-  id: number;
+  id?: number;
   category: string;
   amount: number;
+  currency?: string;
 }
 
 interface BudgetsPageProps {
-  selectedCurrency?: 'KES' | 'USD' | 'EUR' | 'GBP';
+  selectedCurrency?: CurrencyCode;
+  exchangeRates: ExchangeRates;
 }
 
 const CATEGORIES = [
@@ -31,30 +35,17 @@ const CATEGORIES = [
   { name: 'Shopping', color: 'bg-orange-400', badgeBg: 'bg-orange-500/15 text-orange-300' },
 ];
 
-const CURRENCY_RATES: Record<string, number> = {
-  KES: 1,
-  USD: 129.5,
-  EUR: 140.2,
-  GBP: 162.4,
-};
-
-const formatCurrency = (value: number, currency: string = 'KES') =>
-  new Intl.NumberFormat('en-KE', {
-    style: 'currency',
-    currency,
-    maximumFractionDigits: 2,
-  }).format(value);
-
-const convertCurrencyAmount = (value: number, fromCurrency: string, toCurrency: string) => {
-  const from = CURRENCY_RATES[fromCurrency] || CURRENCY_RATES.KES;
-  const to = CURRENCY_RATES[toCurrency] || CURRENCY_RATES.KES;
-  if (from === to) return value;
-  return (value * from) / to;
-};
-
-export const BudgetsPage: React.FC<BudgetsPageProps> = ({ selectedCurrency = 'KES' }) => {
+export const BudgetsPage: React.FC<BudgetsPageProps> = ({
+  selectedCurrency = 'KES',
+  exchangeRates,
+}) => {
   const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [budgets, setBudgets] = useState<Record<string, number>>({});
+  const [budgets, setBudgets] = useState<Record<string, Budget>>({});
+
+  const formatCurrency = (value: number, currency: string = selectedCurrency) =>
+    exchangeRates.format(value, currency);
+  const convertCurrencyAmount = (value: number, fromCurrency: string, toCurrency: string) =>
+    exchangeRates.convert(value, fromCurrency, toCurrency as CurrencyCode);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [multiBudgetValues, setMultiBudgetValues] = useState<Record<string, string>>({});
@@ -74,12 +65,14 @@ export const BudgetsPage: React.FC<BudgetsPageProps> = ({ selectedCurrency = 'KE
 
         if (budRes.ok) {
           const budData: Budget[] = await budRes.json();
-          const map: Record<string, number> = {};
-          budData.forEach((b) => (map[b.category] = b.amount));
+          const map: Record<string, Budget> = {};
+          budData.forEach((b) => {
+            map[b.category] = { ...b, currency: b.currency || 'KES' };
+          });
           setBudgets(map);
           setMultiBudgetValues(
             Object.fromEntries(
-              CATEGORIES.map((cat) => [cat.name, String(map[cat.name] ?? '')])
+              CATEGORIES.map((cat) => [cat.name, String(map[cat.name]?.amount ?? '')])
             )
           );
         }
@@ -98,7 +91,11 @@ export const BudgetsPage: React.FC<BudgetsPageProps> = ({ selectedCurrency = 'KE
   });
 
   const totalSpent = Object.values(categorySpentMap).reduce((a, b) => a + b, 0);
-  const totalBudget = Object.values(budgets).reduce((a, b) => convertCurrencyAmount(b, 'KES', selectedCurrency) + a, 0);
+  const totalBudget = Object.values(budgets).reduce(
+    (total, budget) =>
+      total + convertCurrencyAmount(budget.amount, budget.currency || 'KES', selectedCurrency),
+    0,
+  );
   const totalPercent = totalBudget > 0 ? Math.min(Math.round((totalSpent / totalBudget) * 100), 100) : 0;
 
   let onTrackCount = 0;
@@ -107,10 +104,15 @@ export const BudgetsPage: React.FC<BudgetsPageProps> = ({ selectedCurrency = 'KE
 
   CATEGORIES.forEach((cat) => {
     const spent = categorySpentMap[cat.name] || 0;
-    const limit = budgets[cat.name] || 0;
+    const limit = budgets[cat.name]?.amount || 0;
     if (limit <= 0) return;
 
-    const pct = (spent / limit) * 100;
+    const convertedLimit = convertCurrencyAmount(
+      limit,
+      budgets[cat.name]?.currency || 'KES',
+      selectedCurrency,
+    );
+    const pct = (spent / convertedLimit) * 100;
 
     if (pct >= 100) overBudgetCount++;
     else if (pct >= 85) nearLimitCount++;
@@ -133,15 +135,24 @@ export const BudgetsPage: React.FC<BudgetsPageProps> = ({ selectedCurrency = 'KE
           fetch(`${API_BASE}/api/budgets`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ category: entry.category, amount: entry.amount }),
+            body: JSON.stringify({
+              category: entry.category,
+              amount: entry.amount,
+              currency: selectedCurrency,
+            }),
             credentials: 'include',
           })
         )
       );
 
-      const nextBudgets: Record<string, number> = { ...budgets };
+      const nextBudgets: Record<string, Budget> = { ...budgets };
       for (const entry of entries) {
-        nextBudgets[entry.category] = entry.amount;
+        nextBudgets[entry.category] = {
+          ...nextBudgets[entry.category],
+          category: entry.category,
+          amount: entry.amount,
+          currency: selectedCurrency,
+        };
       }
       setBudgets(nextBudgets);
       setIsModalOpen(false);
@@ -216,8 +227,11 @@ export const BudgetsPage: React.FC<BudgetsPageProps> = ({ selectedCurrency = 'KE
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {CATEGORIES.map((cat) => {
           const spent = categorySpentMap[cat.name] || 0;
-          const limit = budgets[cat.name] || 0;
-          const convertedLimit = limit > 0 ? convertCurrencyAmount(limit, 'KES', selectedCurrency) : 0;
+          const budget = budgets[cat.name];
+          const limit = budget?.amount || 0;
+          const convertedLimit = limit > 0
+            ? convertCurrencyAmount(limit, budget?.currency || 'KES', selectedCurrency)
+            : 0;
           const hasLimit = convertedLimit > 0;
           const percentage = hasLimit ? Math.min(Math.round((spent / convertedLimit) * 100), 100) : 0;
           const isOver = spent > convertedLimit && hasLimit;

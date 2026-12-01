@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"fmt"
 	"sync/atomic"
 	"testing"
 
@@ -11,14 +12,16 @@ import (
 )
 
 var userCounter atomic.Int64
+var dbCounter atomic.Int64
 
 func SetupTestDB(t *testing.T) *gorm.DB {
-	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
+	dsn := fmt.Sprintf("file:test_%d?mode=memory&cache=shared", dbCounter.Add(1))
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("Failed to open test database: %v", err)
 	}
 
-	if err := db.AutoMigrate(&models.User{}, &models.Expense{}, &models.Budget{}); err != nil {
+	if err := db.AutoMigrate(&models.User{}, &models.Expense{}, &models.Budget{}, &models.ExchangeRateSnapshot{}); err != nil {
 		t.Fatalf("Failed to migrate test database: %v", err)
 	}
 

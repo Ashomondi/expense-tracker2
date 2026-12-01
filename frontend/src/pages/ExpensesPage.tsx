@@ -1,34 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Plus } from 'lucide-react';
+import { API_BASE } from '../api';
+import { SUPPORTED_CURRENCIES } from '../currency';
+import type { CurrencyCode } from '../currency';
+import type { ExchangeRates } from '../hooks/useExchangeRates';
 import '../styles/pages/ExpensesPage.css';
-
-const CURRENCY_OPTIONS = [
-  { code: 'KES', label: 'Kenyan Shilling', symbol: 'KSh' },
-  { code: 'USD', label: 'US Dollar', symbol: '$' },
-  { code: 'EUR', label: 'Euro', symbol: '€' },
-  { code: 'GBP', label: 'Pound Sterling', symbol: '£' },
-];
-
-const CURRENCY_RATES: Record<string, number> = {
-  KES: 1,
-  USD: 129.5,
-  EUR: 140.2,
-  GBP: 162.4,
-};
-
-const formatCurrency = (value: number, currency = 'KES') =>
-  new Intl.NumberFormat('en-KE', {
-    style: 'currency',
-    currency,
-    maximumFractionDigits: 2,
-  }).format(value);
-
-const convertCurrencyAmount = (value: number, fromCurrency: string, toCurrency: string) => {
-  const from = CURRENCY_RATES[fromCurrency] || CURRENCY_RATES.KES;
-  const to = CURRENCY_RATES[toCurrency] || CURRENCY_RATES.KES;
-  if (from === to) return value;
-  return (value * from) / to;
-};
 
 const formatKenyaDateInput = (date = new Date()) => {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -82,8 +58,9 @@ interface Expense {
 
 interface ExpensesPageProps {
   onAddExpenseClick?: () => void;
-  selectedCurrency?: 'KES' | 'USD' | 'EUR' | 'GBP';
-  onCurrencyChange?: (currency: 'KES' | 'USD' | 'EUR' | 'GBP') => void;
+  selectedCurrency?: CurrencyCode;
+  onCurrencyChange?: (currency: CurrencyCode) => void;
+  exchangeRates: ExchangeRates;
 }
 
 const CATEGORIES = ['All', 'Food & Drink', 'Transport', 'Entertainment', 'Utilities', 'Health', 'Shopping'];
@@ -132,19 +109,27 @@ const parseQuickExpense = (input: string) => {
   return { amount: amountValue, category, title: text };
 };
 
-export const ExpensesPage: React.FC<ExpensesPageProps> = ({ selectedCurrency = 'KES', onCurrencyChange }) => {
+export const ExpensesPage: React.FC<ExpensesPageProps> = ({
+  selectedCurrency = 'KES',
+  onCurrencyChange,
+  exchangeRates,
+}) => {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [quickEntry, setQuickEntry] = useState('');
-  const [currency, setCurrency] = useState<'KES' | 'USD' | 'EUR' | 'GBP'>(selectedCurrency);
+  const [currency, setCurrency] = useState<CurrencyCode>(selectedCurrency);
+
+  const formatCurrency = (value: number, code: string = currency) => exchangeRates.format(value, code);
+  const convertCurrencyAmount = (value: number, fromCurrency: string, toCurrency: string) =>
+    exchangeRates.convert(value, fromCurrency, toCurrency as CurrencyCode);
 
   useEffect(() => {
     setCurrency(selectedCurrency);
   }, [selectedCurrency]);
 
-  const handleCurrencyChange = (nextCurrency: 'KES' | 'USD' | 'EUR' | 'GBP') => {
+  const handleCurrencyChange = (nextCurrency: CurrencyCode) => {
     setCurrency(nextCurrency);
     onCurrencyChange?.(nextCurrency);
   };
@@ -161,7 +146,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ selectedCurrency = '
     const fetchExpenses = async () => {
       setLoading(true);
       try {
-        const res = await fetch('http://localhost:8080/api/expenses', { credentials: 'include' });
+        const res = await fetch(`${API_BASE}/api/expenses`, { credentials: 'include' });
         if (res.ok) {
           const data = await res.json();
           setExpenses(data || []);
@@ -178,7 +163,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ selectedCurrency = '
 
   const handleDeleteExpense = async (id: number) => {
     try {
-      const res = await fetch('http://localhost:8080/api/expenses', {
+      const res = await fetch(`${API_BASE}/api/expenses`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -206,7 +191,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ selectedCurrency = '
     }
 
     try {
-      const res = await fetch('http://localhost:8080/api/expenses', {
+      const res = await fetch(`${API_BASE}/api/expenses`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -228,7 +213,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ selectedCurrency = '
         const fetchExpenses = async () => {
           setLoading(true);
           try {
-            const res = await fetch('http://localhost:8080/api/expenses', { credentials: 'include' });
+            const res = await fetch(`${API_BASE}/api/expenses`, { credentials: 'include' });
             if (res.ok) {
               const data = await res.json();
               setExpenses(data || []);
@@ -245,7 +230,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ selectedCurrency = '
         const errData = await res.json();
         setError(errData.error || 'Failed to add expense');
       }
-    } catch (err) {
+    } catch {
       setError('Server error. Check backend connection.');
     } finally {
       setSubmitting(false);
@@ -347,10 +332,10 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ selectedCurrency = '
           <label className="text-xs uppercase tracking-wider text-gray-400 mr-2">Currency</label>
           <select
             value={currency}
-            onChange={(e) => handleCurrencyChange(e.target.value as 'KES' | 'USD' | 'EUR' | 'GBP')}
+            onChange={(e) => handleCurrencyChange(e.target.value as CurrencyCode)}
             className="p-2 border border-[rgba(255,255,255,0.12)] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#3B82F6] bg-[#14141A] text-white"
           >
-            {CURRENCY_OPTIONS.map((option) => (
+            {SUPPORTED_CURRENCIES.map((option) => (
               <option key={option.code} value={option.code}>{option.code}</option>
             ))}
           </select>
@@ -512,10 +497,10 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ selectedCurrency = '
                   />
                   <select
                     value={currency}
-                    onChange={(e) => handleCurrencyChange(e.target.value as 'KES' | 'USD' | 'EUR' | 'GBP')}
+                    onChange={(e) => handleCurrencyChange(e.target.value as CurrencyCode)}
                     className="w-28 p-2.5 bg-[#14141A] border border-[rgba(255,255,255,0.12)] rounded-lg text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
                   >
-                    {CURRENCY_OPTIONS.map((option) => (
+                    {SUPPORTED_CURRENCIES.map((option) => (
                       <option key={option.code} value={option.code}>{option.code}</option>
                     ))}
                   </select>

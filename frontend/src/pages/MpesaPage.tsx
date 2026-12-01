@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { Plus } from 'lucide-react';
 import { API_BASE } from '../api';
+import type { CurrencyCode } from '../currency';
+import type { ExchangeRates } from '../hooks/useExchangeRates';
 
 interface MpesaPageProps {
-  selectedCurrency?: 'KES' | 'USD' | 'EUR' | 'GBP';
+  selectedCurrency?: CurrencyCode;
+  exchangeRates: ExchangeRates;
 }
 
 interface MpesaImport {
@@ -31,13 +34,6 @@ interface MpesaStats {
   duplicates: number;
   failed: number;
 }
-
-const formatCurrency = (value: number, currency = 'KES') =>
-  new Intl.NumberFormat('en-KE', {
-    style: 'currency',
-    currency,
-    maximumFractionDigits: 2,
-  }).format(value);
 
 const formatDate = (dateStr: string) => {
   const date = new Date(dateStr);
@@ -86,7 +82,12 @@ const getTypeColor = (type: string) => {
   }
 };
 
-export const MpesaPage: React.FC<MpesaPageProps> = ({ selectedCurrency: _selectedCurrency = 'KES' }) => {
+export const MpesaPage: React.FC<MpesaPageProps> = ({
+  selectedCurrency = 'KES',
+  exchangeRates,
+}) => {
+  const formatCurrency = (value: number, currency: string = selectedCurrency) =>
+    exchangeRates.format(value, currency);
   const [stats, setStats] = useState<MpesaStats>({ imported: 0, skipped: 0, duplicates: 0, failed: 0 });
   const [imports, setImports] = useState<MpesaImport[]>([]);
   const [loading, setLoading] = useState(true);
@@ -333,7 +334,10 @@ export const MpesaPage: React.FC<MpesaPageProps> = ({ selectedCurrency: _selecte
                       </span>
                     </td>
                     <td className="p-3 font-semibold text-white">
-                      {formatCurrency(imp.amount, imp.currency)}
+                      {formatCurrency(
+                        exchangeRates.convert(imp.amount, imp.currency || 'KES', selectedCurrency),
+                        selectedCurrency,
+                      )}
                     </td>
                     <td className="p-3 text-gray-300">
                       {imp.sender || imp.recipient || imp.phone_number || '—'}

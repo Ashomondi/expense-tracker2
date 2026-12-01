@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"backend/handlers"
 	"backend/models"
@@ -64,23 +66,32 @@ func main() {
 
 	// 3. Auto-migrate DB Schema
 	log.Println("Running database migrations...")
-	if err := db.AutoMigrate(&models.User{}, &models.Expense{}, &models.Budget{}, &models.MpesaImport{}); err != nil {
+	if err := db.AutoMigrate(&models.User{}, &models.Expense{}, &models.Budget{}, &models.MpesaImport{}, &models.ExchangeRateSnapshot{}); err != nil {
 		log.Fatalf("Failed to run migrations: %v", err)
 	}
 
 	// 4. Instantiate Repositories
 	expenseRepo := repository.NewExpenseRepository(db)
 	mpesaRepo := repository.NewMpesaRepository(db)
+	exchangeRateRepo := repository.NewExchangeRateRepository(db)
 
 	// 5. Instantiate Services
-	expenseSvc := services.NewExpenseService(expenseRepo)
+	exchangeRateSvc := services.NewExchangeRateService(exchangeRateRepo, services.ExchangeRateConfig{
+		APIKey:   os.Getenv("EXCHANGERATE_API_KEY"),
+		BaseURL:  os.Getenv("EXCHANGERATE_BASE_URL"),
+		CacheTTL: envDuration("EXCHANGERATE_CACHE_TTL", 30*time.Minute),
+	})
+	exchangeRateSvc.Start(context.Background())
+
+	expenseSvc := services.NewExpenseService(expenseRepo, exchangeRateSvc)
 	mpesaSvc := services.NewMpesaService(mpesaRepo, expenseRepo)
 
 	// 6. Instantiate Handlers
 	authHandler := handlers.NewAuthHandler(db, jwtKey)
-	expenseHandler := handlers.NewExpenseHandler(db, jwtKey)
+	expenseHandler := handlers.NewExpenseHandler(db, jwtKey, expenseSvc, exchangeRateSvc)
 	budgetHandler := handlers.NewBudgetHandler(db, jwtKey)
 	mpesaHandler := handlers.NewMpesaHandler(db, jwtKey, mpesaSvc, expenseSvc)
+	exchangeRateHandler := handlers.NewExchangeRateHandler(db, jwtKey, exchangeRateSvc)
 
 	// 5. Setup Router
 	mux := http.NewServeMux()
@@ -95,6 +106,16 @@ func main() {
 	mux.HandleFunc("/api/login", authHandler.Login)
 	mux.HandleFunc("/api/me", authHandler.GetMe)
 	mux.HandleFunc("/api/logout", authHandler.Logout)
+
+	// Exchange Rate Endpoint
+	mux.HandleFunc("/api/exchange-rates", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			exchangeRateHandler.GetRates(w, r)
+		default:
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
 
 	// Expense Endpoints
 	mux.HandleFunc("/api/expenses", func(w http.ResponseWriter, r *http.Request) {
@@ -190,4 +211,17 @@ func main() {
 	if err := http.ListenAndServe(":"+port, enableCORS(mux)); err != nil {
 		log.Fatalf("Server failed: %v", err)
 	}
+}
+
+func envDuration(key string, fallback time.Duration) time.Duration {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback
+	}
+	parsed, err := time.ParseDuration(value)
+	if err != nil || parsed <= 0 {
+		log.Printf("invalid %s value %q, using %s", key, value, fallback)
+		return fallback
+	}
+	return parsed
 }

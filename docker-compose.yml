@@ -11,6 +11,9 @@ services:
       - PORT=8080
       - DATABASE_URL=
       - JWT_SECRET=${JWT_SECRET:-change-in-production}
+      - EXCHANGERATE_API_KEY=${EXCHANGERATE_API_KEY:-}
+      - EXCHANGERATE_BASE_URL=${EXCHANGERATE_BASE_URL:-https://api.exchangerate.dev/v1}
+      - EXCHANGERATE_CACHE_TTL=${EXCHANGERATE_CACHE_TTL:-30m}
       - FRONTEND_URL=http://localhost:5173
     volumes:
       - backend_data:/app
