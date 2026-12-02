@@ -55,10 +55,19 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate, onSuccess 
 
       window.clearTimeout(timeoutId);
 
-      const data = await res.json();
+      const responseText = await res.text();
+      let data: any = null;
+
+      try {
+        data = responseText ? JSON.parse(responseText) : null;
+      } catch {
+        throw new Error(
+          `Server returned a non-JSON response (HTTP ${res.status}). Please verify the backend is running and VITE_API_URL is configured correctly.`
+        );
+      }
 
       if (!res.ok) {
-        throw new Error(data.error || 'Something went wrong');
+        throw new Error(data?.error || `Request failed (HTTP ${res.status})`);
       }
 
       if (mode === 'signup') {

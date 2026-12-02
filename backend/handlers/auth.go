@@ -3,6 +3,8 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 	"unicode"
 
@@ -47,6 +49,47 @@ func isValidPassword(password string) bool {
 	}
 
 	return hasLetter && hasNumber && hasSpecial
+}
+
+func authCookie(r *http.Request, name, value string, expires time.Time) *http.Cookie {
+	isHTTPS := r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
+	origin := r.Header.Get("Origin")
+	crossSite := origin != "" && origin != "http://"+r.Host && origin != "https://"+r.Host
+
+	cookie := &http.Cookie{
+		Name:     name,
+		Value:    value,
+		Expires:  expires,
+		HttpOnly: true,
+		Path:     "/",
+	}
+
+	secureSetting := strings.ToLower(strings.TrimSpace(os.Getenv("COOKIE_SECURE")))
+	if secureSetting == "true" || (secureSetting == "" && isHTTPS) {
+		cookie.Secure = true
+	}
+
+	sameSiteSetting := strings.ToLower(strings.TrimSpace(os.Getenv("COOKIE_SAMESITE")))
+	switch sameSiteSetting {
+	case "lax":
+		cookie.SameSite = http.SameSiteLaxMode
+	case "strict":
+		cookie.SameSite = http.SameSiteStrictMode
+	case "none":
+		cookie.SameSite = http.SameSiteNoneMode
+	default:
+		if isHTTPS && crossSite {
+			cookie.SameSite = http.SameSiteNoneMode
+		} else {
+			cookie.SameSite = http.SameSiteLaxMode
+		}
+	}
+
+	if domain := strings.TrimSpace(os.Getenv("COOKIE_DOMAIN")); domain != "" {
+		cookie.Domain = domain
+	}
+
+	return cookie
 }
 
 // SignUp Endpoint
@@ -161,14 +204,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Set HTTP-Only Cookie
-	http.SetCookie(w, &http.Cookie{
-		Name:     "spendly_token",
-		Value:    tokenString,
-		Expires:  expirationTime,
-		HttpOnly: true,
-		Path:     "/",
-		SameSite: http.SameSiteLaxMode,
-	})
+	http.SetCookie(w, authCookie(r, "spendly_token", tokenString, expirationTime))
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -194,13 +230,7 @@ func (h *AuthHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 
 // Logout Endpoint
 func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     "spendly_token",
-		Value:    "",
-		Expires:  time.Now().Add(-1 * time.Hour),
-		HttpOnly: true,
-		Path:     "/",
-	})
+	http.SetCookie(w, authCookie(r, "spendly_token", "", time.Now().Add(-1*time.Hour)))
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"message": "Logged out successfully"})
