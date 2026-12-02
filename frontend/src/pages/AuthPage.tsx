@@ -42,12 +42,18 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate, onSuccess 
       mode === 'signup' ? { full_name: fullName, email, password } : { email, password };
 
     try {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 8000);
+
       const res = await fetch(`${API_BASE}${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
         credentials: 'include',
+        signal: controller.signal,
       });
+
+      window.clearTimeout(timeoutId);
 
       const data = await res.json();
 
@@ -61,7 +67,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate, onSuccess 
         onSuccess(data.user);
       }
     } catch (err: any) {
-      setError(err.message);
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setError('The server took too long to respond. Please try again.');
+      } else {
+        setError(err.message);
+      }
     } finally {
       setLoading(false);
     }
