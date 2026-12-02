@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus } from 'lucide-react';
 import '../styles/pages/ExpensesPage.css';
+import { API_BASE } from '../api';
 
 const CURRENCY_OPTIONS = [
   { code: 'KES', label: 'Kenyan Shilling', symbol: 'KSh' },
@@ -161,7 +162,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ selectedCurrency = '
     const fetchExpenses = async () => {
       setLoading(true);
       try {
-        const res = await fetch('http://localhost:8080/api/expenses', { credentials: 'include' });
+        const res = await fetch(`${API_BASE}/api/expenses`, { credentials: 'include' });
         if (res.ok) {
           const data = await res.json();
           setExpenses(data || []);
@@ -178,7 +179,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ selectedCurrency = '
 
   const handleDeleteExpense = async (id: number) => {
     try {
-      const res = await fetch('http://localhost:8080/api/expenses', {
+      const res = await fetch(`${API_BASE}/api/expenses`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -206,7 +207,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ selectedCurrency = '
     }
 
     try {
-      const res = await fetch('http://localhost:8080/api/expenses', {
+      const res = await fetch(`${API_BASE}/api/expenses`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -228,7 +229,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ selectedCurrency = '
         const fetchExpenses = async () => {
           setLoading(true);
           try {
-            const res = await fetch('http://localhost:8080/api/expenses', { credentials: 'include' });
+            const res = await fetch(`${API_BASE}/api/expenses`, { credentials: 'include' });
             if (res.ok) {
               const data = await res.json();
               setExpenses(data || []);
