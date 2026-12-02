@@ -39,17 +39,26 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const checkAuthStatus = async () => {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 8000);
+
       try {
         const res = await fetch(`${API_BASE}/api/me`, {
           credentials: 'include',
+          signal: controller.signal,
         });
         if (res.ok) {
           const userData = await res.json();
           setUser(userData);
         }
       } catch (err) {
-        console.error('Failed to authenticate session:', err);
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          console.warn('Authentication check timed out; backend may be starting.');
+        } else {
+          console.error('Failed to authenticate session:', err);
+        }
       } finally {
+        window.clearTimeout(timeoutId);
         setCheckingAuth(false);
       }
     };
